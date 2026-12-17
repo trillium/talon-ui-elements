@@ -57,6 +57,17 @@ class BorderRadius:
 
 def _build_rounded_rect(builder, rect: Rect, border_radius: BorderRadius):
     """Build rounded rect path commands on a Path or PathBuilder."""
+    _build_rounded_rect_svg_segments(builder, rect, border_radius)
+
+
+def _build_rounded_rect_svg_segments(builder, rect: Rect, border_radius: BorderRadius):
+    """Append one rounded-rect subpath to builder.
+
+    Newer Talon builds removed the Path builder methods (move_to/line_to/
+    cubic_to/close), so segments are recorded as SVG path data instead.
+    `builder` may be a list (segments appended) or an object with
+    move_to/line_to/cubic_to/close methods (legacy runtimes).
+    """
     x, y, w, h = rect.x, rect.y, rect.width, rect.height
 
     max_radius_x = w / 2
@@ -69,53 +80,75 @@ def _build_rounded_rect(builder, rect: Rect, border_radius: BorderRadius):
 
     kappa = 0.5522847498
 
-    builder.move_to(x + tl, y)
-    builder.line_to(x + w - tr, y)
+    seg = []
+    seg.append(f"M {x + tl} {y}")
+    seg.append(f"L {x + w - tr} {y}")
 
     if tr > 0:
-        builder.cubic_to(
-            x + w - tr + (tr * kappa), y,
-            x + w, y + tr - (tr * kappa),
-            x + w, y + tr
+        seg.append(
+            f"C {x + w - tr + (tr * kappa)} {y}, "
+            f"{x + w} {y + tr - (tr * kappa)}, "
+            f"{x + w} {y + tr}"
         )
 
-    builder.line_to(x + w, y + h - br)
+    seg.append(f"L {x + w} {y + h - br}")
 
     if br > 0:
-        builder.cubic_to(
-            x + w, y + h - br + (br * kappa),
-            x + w - br + (br * kappa), y + h,
-            x + w - br, y + h
+        seg.append(
+            f"C {x + w} {y + h - br + (br * kappa)}, "
+            f"{x + w - br + (br * kappa)} {y + h}, "
+            f"{x + w - br} {y + h}"
         )
 
-    builder.line_to(x + bl, y + h)
+    seg.append(f"L {x + bl} {y + h}")
 
     if bl > 0:
-        builder.cubic_to(
-            x + bl - (bl * kappa), y + h,
-            x, y + h - bl + (bl * kappa),
-            x, y + h - bl
+        seg.append(
+            f"C {x + bl - (bl * kappa)} {y + h}, "
+            f"{x} {y + h - bl + (bl * kappa)}, "
+            f"{x} {y + h - bl}"
         )
 
-    builder.line_to(x, y + tl)
+    seg.append(f"L {x} {y + tl}")
 
     if tl > 0:
-        builder.cubic_to(
-            x, y + tl - (tl * kappa),
-            x + tl - (tl * kappa), y,
-            x + tl, y
+        seg.append(
+            f"C {x} {y + tl - (tl * kappa)}, "
+            f"{x + tl - (tl * kappa)} {y}, "
+            f"{x + tl} {y}"
         )
 
-    builder.close()
+    seg.append("Z")
+
+    if isinstance(builder, list):
+        builder.extend(seg)
+        return
+
+    # Legacy path: replay onto a builder object with the old method names.
+    for s in seg:
+        op, _, rest = s.partition(" ")
+        if op == "M":
+            px, py = rest.split(" ")
+            builder.move_to(float(px), float(py))
+        elif op == "L":
+            px, py = rest.split(" ")
+            builder.line_to(float(px), float(py))
+        elif op == "C":
+            pts = [float(v) for v in rest.replace(",", "").split()]
+            builder.cubic_to(pts[0], pts[1], pts[2], pts[3], pts[4], pts[5])
+        elif op == "Z":
+            builder.close()
 
 
 def draw_manual_rounded_rect_path(rect: Rect, border_radius: BorderRadius) -> Path:
     """Special helper in absence of native per-corner rounded rect support."""
-    if PathBuilder:
-        builder = PathBuilder()
-        _build_rounded_rect(builder, rect, border_radius)
-        return builder.detach()
-    else:
-        path = Path()
-        _build_rounded_rect(path, rect, border_radius)
-        return path
+    segments: list = []
+    _build_rounded_rect(segments, rect, border_radius)
+    svg = " ".join(segments)
+    if hasattr(Path, "from_svg"):
+        # Newer Talon builds: builders are gone, parse the SVG instead.
+        return Path.from_svg(svg)
+    # Legacy runtime fallback: replay onto a builder object.
+    path = PathBuilder() if PathBuilder else Path()
+    _build_rounded_rect(path, rect, border_radius)
+    return path.detach() if PathBuilder else path

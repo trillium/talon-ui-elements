@@ -204,6 +204,12 @@ class Actions:
         """Get the value of a `input_text` element based on its id"""
         return state_manager.get_input_value(id)
 
+    def ui_elements_get_input_scroll_offset(id: str) -> float:
+        """Get the scroll_offset of a textarea element based on its id"""
+        from .src.platform.custom_input import custom_input_manager
+        state = custom_input_manager.get_state(id)
+        return state.scroll_offset if state else 0.0
+
     def ui_elements_highlight(id: str, color: str = None):
         """Highlight element based on its id. Renders on a decoration layer."""
         state_manager.highlight(id, color)

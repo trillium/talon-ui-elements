@@ -422,6 +422,11 @@ class CustomInputManager:
             return True
 
         if key == KEY_TAB:
+            if self._is_multiline:
+                state.text = state.text[:state.cursor_pos] + "    " + state.text[state.cursor_pos:]
+                state.cursor_pos += 4
+                state.selection_start = None
+                return True
             return False  # Let tab through for focus navigation
 
         # Skip modifier-only and function keys

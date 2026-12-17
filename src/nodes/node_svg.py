@@ -355,12 +355,14 @@ class NodeSvgPolyline(Node, NodeType, NodeRenderOnly):
         if not points:
             return
 
-        path = Path()
-        path.move_to(points[0][0], points[0][1])
-        for x, y in points[1:]:
-            path.line_to(x, y)
+        # NOTE: newer Talon builds removed the Path builder methods
+        # (move_to/line_to/close), so polylines/polygons are built as SVG.
+        svg = f"M {points[0][0]} {points[0][1]} " + " ".join(
+            f"L {x} {y}" for x, y in points[1:]
+        )
         if self.element_type == "svg_polygon":
-            path.close()
+            svg += " Z"
+        path = Path.from_svg(svg)
 
         prev_paint = c.paint.clone()
 
